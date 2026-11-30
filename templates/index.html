@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Notes Assistant</title>
+  <link rel="icon" href="data:,">
+  <script>
+    // Set the saved theme before the page paints, to avoid a flash.
+    (function () {
+      var theme = 'dark';
+      try { if (localStorage.getItem('theme') === 'light') theme = 'light'; } catch (e) {}
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <link rel="stylesheet" href="static/css/style.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand"><span class="brand-orb" aria-hidden="true"></span><span class="brand-name">AI Notes Assistant</span></div>
+    <nav class="main-nav" aria-label="Main">
+      <button type="button" id="nav-notes" class="nav-btn" aria-current="page">Notes</button>
+      <button type="button" id="nav-verify" class="nav-btn">Verify</button>
+    </nav>
+    <button type="button" id="theme-toggle" class="btn btn-quiet" aria-pressed="false">Light mode</button>
+  </header>
+
+  <main>
+    <!-- ============ NOTES VIEW ============ -->
+    <section id="view-notes" class="layout">
+      <div class="panel input-panel">
+        <h2>Your material</h2>
+
+        <div id="dropzone" class="dropzone">
+          <p class="dropzone-title">Drag a file here</p>
+          <p class="dropzone-hint">PDF, PPTX, DOCX or TXT, up to 10 MB. Your file stays in this browser; only the text goes to the server.</p>
+          <button type="button" id="choose-file-btn" class="btn btn-secondary">Choose file</button>
+          <input type="file" id="file-input" accept=".pdf,.pptx,.docx,.txt" hidden>
+        </div>
+
+        <p id="file-info" class="file-info" hidden>
+          <span id="file-name" class="file-name"></span>
+          <span id="file-meta" class="file-meta"></span>
+        </p>
+
+        <label class="field-label" for="source-text">Extracted or pasted text (you can edit it before generating)</label>
+        <textarea id="source-text" rows="14" data-max-length="{{ max_length }}" placeholder="Paste your study material here, or upload a file above…" spellcheck="false"></textarea>
+
+        <div class="input-meta">
+          <span><span id="char-count" class="char-count">0 / {{ "{:,}".format(max_length) }}</span> · <span id="tag-count" class="tag-count">0 location tags</span></span>
+          <span class="input-actions">
+            <button type="button" id="trim-btn" class="btn btn-quiet" hidden>Keep first {{ "{:,}".format(max_length) }} characters</button>
+            <button type="button" id="sample-btn" class="btn btn-quiet">Load sample text</button>
+            <button type="button" id="clear-btn" class="btn btn-quiet">Clear</button>
+          </span>
+        </div>
+        <p class="hint">Location tags like <code>[[Page 2]]</code> tell the AI where each fact came from. If you delete one, locations in the results may be wrong or missing.</p>
+
+        <div class="options">
+          <div class="field">
+            <label for="opt-style">Note style</label>
+            <select id="opt-style">
+              <option value="simple" selected>Simple</option>
+              <option value="exam">Exam-focused</option>
+              <option value="detailed">Detailed</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="opt-length">Summary length</label>
+            <select id="opt-length">
+              <option value="short">Short</option>
+              <option value="medium" selected>Medium</option>
+              <option value="detailed">Detailed</option>
+            </select>
+          </div>
+        </div>
+
+        <button type="button" id="generate-btn" class="btn btn-primary"><span id="generate-label">Generate notes</span></button>
+
+        <p id="notice-box" class="notice-box" role="status" hidden></p>
+        <p id="error-box" class="error-box" role="alert" hidden></p>
+      </div>
+
+      <div id="results-panel" class="panel results-panel" aria-busy="false">
+        <h2>Your notes</h2>
+
+        <p id="empty-state" class="empty-state">Your notes will appear here. Add some material, then choose Generate notes.</p>
+
+        <div id="loading" class="loading" hidden>
+          <div class="orb" aria-hidden="true"></div>
+          <p id="loading-label" class="visually-hidden" role="status">Reading</p>
+          <ol id="stage-list" class="stage-list">
+            <li>Reading</li>
+            <li>Understanding</li>
+            <li>Writing notes</li>
+            <li>Verifying quotes</li>
+          </ol>
+        </div>
+
+        <div id="results-error" class="results-error" role="alert" hidden></div>
+
+        <div id="results" hidden>
+          <div class="results-head">
+            <div class="gauge" data-gauge role="img" aria-label="Quote verification">
+              <svg viewBox="0 0 120 120" aria-hidden="true">
+                <circle class="gauge-track" cx="60" cy="60" r="52"></circle>
+                <circle class="gauge-fill" cx="60" cy="60" r="52"></circle>
+              </svg>
+              <div class="gauge-center"><span class="gauge-value">—</span><span class="gauge-caption">verified</span></div>
+            </div>
+            <div class="results-head-text">
+              <p id="verify-banner" class="verify-banner" role="status"></p>
+              <div class="export-bar">
+                <button type="button" id="copy-all-btn" class="btn btn-secondary">Copy all notes</button>
+                <button type="button" id="download-txt-btn" class="btn btn-secondary">Download TXT</button>
+                <button type="button" id="download-md-btn" class="btn btn-secondary">Download Markdown</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="tabs" role="tablist" aria-label="Generated outputs">
+            <button type="button" role="tab" id="tab-notes" aria-controls="panel-notes" aria-selected="true">Structured Notes</button>
+            <button type="button" role="tab" id="tab-summary" aria-controls="panel-summary" aria-selected="false" tabindex="-1">Summary</button>
+            <button type="button" role="tab" id="tab-key_takeaways" aria-controls="panel-key_takeaways" aria-selected="false" tabindex="-1">Key Takeaways</button>
+            <button type="button" role="tab" id="tab-glossary" aria-controls="panel-glossary" aria-selected="false" tabindex="-1">Glossary</button>
+            <button type="button" role="tab" id="tab-qa" aria-controls="panel-qa" aria-selected="false" tabindex="-1">Revision Q&amp;A</button>
+          </div>
+
+          <div class="tab-panel" role="tabpanel" id="panel-notes" aria-labelledby="tab-notes">
+            <div class="panel-head"><h3>Structured Notes</h3><button type="button" class="btn btn-quiet copy-section" data-section="notes">Copy section</button></div>
+            <div class="panel-body"></div>
+          </div>
+          <div class="tab-panel" role="tabpanel" id="panel-summary" aria-labelledby="tab-summary" hidden>
+            <div class="panel-head"><h3>Summary</h3><button type="button" class="btn btn-quiet copy-section" data-section="summary">Copy section</button></div>
+            <div class="panel-body"></div>
+          </div>
+          <div class="tab-panel" role="tabpanel" id="panel-key_takeaways" aria-labelledby="tab-key_takeaways" hidden>
+            <div class="panel-head"><h3>Key Takeaways</h3><button type="button" class="btn btn-quiet copy-section" data-section="key_takeaways">Copy section</button></div>
+            <div class="panel-body"></div>
+          </div>
+          <div class="tab-panel" role="tabpanel" id="panel-glossary" aria-labelledby="tab-glossary" hidden>
+            <div class="panel-head"><h3>Glossary</h3><button type="button" class="btn btn-quiet copy-section" data-section="glossary">Copy section</button></div>
+            <div class="panel-body"></div>
+          </div>
+          <div class="tab-panel" role="tabpanel" id="panel-qa" aria-labelledby="tab-qa" hidden>
+            <div class="panel-head"><h3>Revision Q&amp;A</h3><button type="button" class="btn btn-quiet copy-section" data-section="qa">Copy section</button></div>
+            <div class="panel-body"></div>
+          </div>
+
+          <div id="not-found" class="not-found" hidden>
+            <h3>Not found in the material</h3>
+            <ul id="not-found-list"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ VERIFY VIEW ============ -->
+    <section id="view-verify" class="verify-view" hidden>
+      <p id="verify-empty" class="panel empty-state">Nothing to verify yet. Generate notes first, then come back here to see every quote checked against your material.</p>
+
+      <div id="verify-content" hidden>
+        <div class="panel verify-head">
+          <div class="gauge" data-gauge role="img" aria-label="Quote verification">
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle class="gauge-track" cx="60" cy="60" r="52"></circle>
+              <circle class="gauge-fill" cx="60" cy="60" r="52"></circle>
+            </svg>
+            <div class="gauge-center"><span class="gauge-value">—</span><span class="gauge-caption">verified</span></div>
+          </div>
+          <div>
+            <h2>Quote verification</h2>
+            <p id="verify-summary" class="verify-banner"></p>
+          </div>
+        </div>
+
+        <div class="verify-grid">
+          <div class="panel">
+            <div class="filter-row">
+              <button type="button" id="filter-all" class="btn btn-quiet is-active">All items</button>
+              <button type="button" id="filter-unverified" class="btn btn-quiet">Unverified only</button>
+            </div>
+            <div id="verify-list" class="verify-list"></div>
+          </div>
+          <div class="panel">
+            <div id="verify-detail" class="verify-detail"></div>
+            <p id="source-note" class="source-note"></p>
+            <h3 class="source-title">Your material</h3>
+            <div id="source-viewer" class="source-viewer" tabindex="0"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- The sample text lives in app.py (single source of truth). -->
+  <script id="sample-text" type="application/json">{{ sample_text|tojson }}</script>
+
+  <script src="static/js/verify.js"></script>
+  <script src="static/js/ui.js"></script>
+  <script src="static/js/extract.js"></script>
+  <script src="static/js/export.js"></script>
+  <script src="static/js/app.js"></script>
+</body>
+</html>
